@@ -149,12 +149,16 @@ def evaluate_suite(
         tid = entry["task_id"]
         cat = entry["category"]
         timeout_s = int(entry.get("timeout_s", 10))
-        if "test_path" in entry:
+        hidden_candidate = suite_dir / tid / entry.get("test_file", "test_hidden.py")
+        public_candidate = suite_dir / tid / "test_public.py"
+        if not include_details and hidden_candidate.exists():
+            test_file = hidden_candidate
+        elif "test_path" in entry:
             test_file = suite_dir.parent.parent / entry["test_path"]
             if not test_file.exists():
-                test_file = suite_dir / tid / "test_public.py"
+                test_file = public_candidate if public_candidate.exists() else hidden_candidate
         else:
-            test_file = suite_dir / tid / entry.get("test_file", "test_hidden.py")
+            test_file = hidden_candidate
 
         code = request.solutions.get(tid, "")
         detail = run_single_task(

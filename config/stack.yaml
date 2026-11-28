@@ -1,0 +1,42 @@
+model:
+  id: "thinkingmachines/Inkling-2-Mini"
+  base_url: "http://127.0.0.1:8000/v1"
+  api_key_env: "LLM_API_KEY"
+  max_context_tokens: 32768
+  max_completion_tokens: 2048
+  temperature: 0.2
+  reasoning_parser: "inkling"
+  tool_call_parser: "inkling"
+  serving_profiles:
+    colab_l4_vllm:
+      image: "vllm/vllm-openai:inkling-2-mini"
+      flags: "--reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --kv-cache-dtype fp8 --cpu-offload-params embed_tokens --max-model-len 32768 --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":7,\"draft_sample_method\":\"probabilistic\"}'"
+    colab_a100_vllm:
+      image: "vllm/vllm-openai:inkling-2-mini"
+      flags: "--reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --kv-cache-dtype fp8 --max-model-len 32768 --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":7,\"draft_sample_method\":\"probabilistic\"}'"
+    kaggle_t4x2_gguf:
+      runtime: "llama-server"
+      repo: "unsloth/Inkling-2-Mini-GGUF:UD-Q8_K_XL"
+      quant: "UD-Q8_K_XL"
+      tensor_split: "0.5,0.5"
+      ctx_size: 16384
+
+loop:
+  max_iterations: 10
+  max_edits_per_iter: 3
+  min_dev_gain_for_heldout: 0.01
+  non_regression_tolerance: 0.0
+  exploration_c: 0.15
+
+modal:
+  base_url_env: "MODAL_VERIFIER_URL"
+  api_key_env: "VERIFIER_API_KEY"
+  hmac_secret_env: "VERIFIER_HMAC_SECRET"
+  daily_budget_usd: 1.00
+  total_budget_usd: 25.00
+  timeout_s: 30
+
+kaggle:
+  rollouts_k: 3
+  min_pass_all_k_delta: 0.0
+  stale_retire_threshold: 3

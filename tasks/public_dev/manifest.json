@@ -1,0 +1,37 @@
+{
+  "suite": "public_dev",
+  "tasks": [
+    {
+      "task_id": "py_lru_ttl_bugfix",
+      "category": "bugfix_refactor",
+      "prompt_path": "tasks/public_dev/py_lru_ttl_bugfix/prompt.md",
+      "starter_path": "tasks/public_dev/py_lru_ttl_bugfix/starter.py",
+      "test_path": "tasks/public_dev/py_lru_ttl_bugfix/test_public.py",
+      "timeout_s": 10
+    },
+    {
+      "task_id": "cli_log_pipeline",
+      "category": "tool_cli_agentic",
+      "prompt_path": "tasks/public_dev/cli_log_pipeline/prompt.md",
+      "starter_path": "tasks/public_dev/cli_log_pipeline/starter.py",
+      "test_path": "tasks/public_dev/cli_log_pipeline/test_public.py",
+      "timeout_s": 10
+    },
+    {
+      "task_id": "algo_interval_merge_perf",
+      "category": "algo_perf",
+      "prompt_path": "tasks/public_dev/algo_interval_merge_perf/prompt.md",
+      "starter_path": "tasks/public_dev/algo_interval_merge_perf/starter.py",
+      "test_path": "tasks/public_dev/algo_interval_merge_perf/test_public.py",
+      "timeout_s": 10
+    },
+    {
+      "task_id": "spec_cron_validator",
+      "category": "test_verifier",
+      "prompt_path": "tasks/public_dev/spec_cron_validator/prompt.md",
+      "starter_path": "tasks/public_dev/spec_cron_validator/starter.py",
+      "test_path": "tasks/public_dev/spec_cron_validator/test_public.py",
+      "timeout_s": 10
+    }
+  ]
+}

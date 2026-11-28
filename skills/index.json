@@ -1,0 +1,8 @@
+{
+  "updated_at": "2026-11-28T00:00:00Z",
+  "active": [
+    "cli_io_resilience",
+    "python_complexity_audit"
+  ],
+  "stale_or_retired": []
+}

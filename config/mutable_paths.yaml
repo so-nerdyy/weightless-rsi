@@ -1,0 +1,18 @@
+allow_globs:
+  - "harness/**"
+  - "skills/**"
+
+deny_globs:
+  - "core/**"
+  - "modal_verifier/**"
+  - "config/**"
+  - "tasks/**"
+  - "private_hidden/**"
+  - "private_hidden_template/**"
+  - "kaggle/**"
+  - "colab/**"
+  - "tests/**"
+  - "ledger/**"
+  - ".git/**"
+  - "pyproject.toml"
+  - ".gitignore"

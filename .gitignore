@@ -1,0 +1,16 @@
+# Private held-out tests MUST NEVER be committed or exposed to the agent
+private_hidden/
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.gguf
+*.bin
+*.safetensors
+dist/
+build/
+*.egg-info/

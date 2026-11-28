@@ -1,0 +1,31 @@
+{
+  "skill_id": "cli_io_resilience",
+  "version": 1,
+  "status": "active",
+  "created_git_sha": "seed",
+  "last_verified_at": "2026-11-28T00:00:00Z",
+  "stats": {
+    "uses": 0,
+    "passes_when_used": 0,
+    "staleness_failures": 0
+  },
+  "preflight_probes": [
+    {
+      "type": "python_import",
+      "target": "json"
+    },
+    {
+      "type": "python_import",
+      "target": "argparse"
+    },
+    {
+      "type": "cmd_exit_zero",
+      "cmd": [
+        "python",
+        "-c",
+        "import json; assert json.dumps({'b': 1, 'a': 2}, sort_keys=True) == '{\"a\": 2, \"b\": 1}'"
+      ],
+      "timeout_s": 5
+    }
+  ]
+}

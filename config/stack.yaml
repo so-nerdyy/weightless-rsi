@@ -3,7 +3,7 @@ model:
   base_url: "http://127.0.0.1:8000/v1"
   api_key_env: "LLM_API_KEY"
   max_context_tokens: 32768
-  max_completion_tokens: 2048
+  max_completion_tokens: 4096
   temperature: 0.2
   reasoning_parser: "inkling"
   tool_call_parser: "inkling"

@@ -24,8 +24,8 @@ class OpenAICompatClient:
         base_url: str = "http://127.0.0.1:8000/v1",
         api_key: str | None = None,
         temperature: float = 0.2,
-        max_tokens: int = 2048,
-        timeout_s: float = 120.0,
+        max_tokens: int = 4096,
+        timeout_s: float = 240.0,
     ) -> None:
         self.model_id = model_id
         self.base_url = base_url.rstrip("/")
@@ -55,5 +55,5 @@ class OpenAICompatClient:
             data = resp.json()
 
         choice = data["choices"][0]["message"]
-        content = choice.get("content") or ""
+        content = choice.get("content") or choice.get("reasoning_content") or ""
         return str(content)

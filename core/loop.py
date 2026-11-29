@@ -131,10 +131,30 @@ def run_harness_on_dev(
 def _parse_json_block(raw_text: str) -> dict[str, Any]:
     text = raw_text.strip()
     if "```json" in text:
-        text = text.split("```json", 1)[1].split("```", 1)[0].strip()
+        candidate = text.split("```json", 1)[1].split("```", 1)[0].strip()
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
     elif "```" in text:
-        text = text.split("```", 1)[1].split("```", 1)[0].strip()
-    return json.loads(text)
+        candidate = text.split("```", 1)[1].split("```", 1)[0].strip()
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(text):
+            if ch == "{":
+                try:
+                    obj, _ = decoder.raw_decode(text, idx)
+                    if isinstance(obj, dict):
+                        return obj
+                except json.JSONDecodeError:
+                    continue
+        raise
 
 
 def _propose_harness_edits(
@@ -160,7 +180,17 @@ def _propose_harness_edits(
         indent=2,
     )
     raw = llm_client.complete(evolver_prompt, user_msg)
-    proposal = _parse_json_block(raw)
+    try:
+        proposal = _parse_json_block(raw)
+    except json.JSONDecodeError:
+        raw2 = llm_client.complete(
+            evolver_prompt + "\n\nCRITICAL: Output ONLY a single valid JSON object. No markdown prose, no thinking.",
+            user_msg,
+        )
+        try:
+            proposal = _parse_json_block(raw2)
+        except json.JSONDecodeError:
+            return "invalid_json_proposal", []
     root_cause_tag = str(proposal.get("root_cause_tag", "unspecified"))
     edits: list[tuple[EditSpec, str]] = []
     for item in proposal.get("edits", [])[:max_edits]:

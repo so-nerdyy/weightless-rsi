@@ -3,21 +3,22 @@ model:
   base_url: "http://127.0.0.1:8000/v1"
   api_key_env: "LLM_API_KEY"
   max_context_tokens: 32768
-  max_completion_tokens: 4096
+  max_completion_tokens: 8192
   temperature: 0.2
   reasoning_parser: "inkling"
   tool_call_parser: "inkling"
   serving_profiles:
-    colab_l4_vllm:
-      image: "vllm/vllm-openai:inkling-2-mini"
-      flags: "--reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --kv-cache-dtype fp8 --cpu-offload-params embed_tokens --max-model-len 32768 --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":7,\"draft_sample_method\":\"probabilistic\"}'"
-    colab_a100_vllm:
-      image: "vllm/vllm-openai:inkling-2-mini"
-      flags: "--reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --kv-cache-dtype fp8 --max-model-len 32768 --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":7,\"draft_sample_method\":\"probabilistic\"}'"
+    colab_l4_llamacpp:
+      runtime: "unslothai/llama.cpp:b12823-mix-034de92"
+      repo: "unsloth/Inkling-2-Mini-GGUF"
+      model_file: "Inkling-2-Mini-UD-Q4_K_XL.gguf"
+      draft_file: "dspark-Inkling-2-Mini-Q8_0.gguf"
+      flags: "--n-gpu-layers 99 --flash-attn on --jinja --reasoning-format auto -np 1 -c 16384 -b 2048 -ub 128 -ctk q8_0 -ctv q8_0 --spec-type draft-dspark --spec-draft-n-max 2 --n-gpu-layers-draft 99"
     kaggle_t4x2_gguf:
-      runtime: "llama-server"
-      repo: "unsloth/Inkling-2-Mini-GGUF:UD-Q8_K_XL"
-      quant: "UD-Q8_K_XL"
+      runtime: "unslothai/llama.cpp:b12823-mix-034de92"
+      repo: "unsloth/Inkling-2-Mini-GGUF"
+      model_file: "Inkling-2-Mini-UD-Q8_K_XL.gguf"
+      draft_file: "dspark-Inkling-2-Mini-Q8_0.gguf"
       tensor_split: "0.5,0.5"
       ctx_size: 16384
 

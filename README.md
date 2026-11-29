@@ -44,10 +44,9 @@ pytest -v
 
 ## 3. Colab Pro Online Loop (`thinkingmachines/Inkling-2-Mini`)
 
-Open [colab/run_online_loop.ipynb](colab/run_online_loop.ipynb) in Colab Pro, add your Colab Secrets (`GITHUB_PAT`, `GITHUB_REPO_URL`, `MODAL_VERIFIER_URL`, `VERIFIER_API_KEY`, `VERIFIER_HMAC_SECRET`), and run the cells.
+Open [colab/run_online_loop.ipynb](colab/run_online_loop.ipynb) in Colab Pro with an **L4 (24GB)** runtime, add your Colab Secrets (`GITHUB_PAT`, `GITHUB_REPO_URL`, `MODAL_VERIFIER_URL`, `VERIFIER_API_KEY`, `VERIFIER_HMAC_SECRET`), and run the cells.
 
-- **L4 (24GB, default):** Cell 2A launches vLLM on the native NVFP4/MXFP8 checkpoint with FP8 KV cache (`--kv-cache-dtype fp8`), embedding offload (`--cpu-offload-params embed_tokens`), and DSpark speculative decoding so 32K context fits cleanly while saving compute units.
-- **A100 / H100 (40GB–80GB):** Use the command in Cell 2B (drops `--cpu-offload-params embed_tokens`).
+It downloads Unsloth's prebuilt `llama.cpp` (`b12823-mix-034de92`) CUDA binary and serves `Inkling-2-Mini-UD-Q4_K_XL.gguf` + `dspark-Inkling-2-Mini-Q8_0.gguf` with `q8_0` KV cache (~17.8 GB VRAM, ~49–57 tok/s).
 
 ---
 

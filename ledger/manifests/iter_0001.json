@@ -1,0 +1,34 @@
+{
+  "iter_id": 1,
+  "node_id": "node_0001",
+  "parent_node_id": "node_0000",
+  "base_git_sha": "5fa076bf461432d7ecccc9dcab9a28b5b2be744b",
+  "candidate_git_sha": null,
+  "root_cause_tag": "missing_syntax_repair_retry",
+  "edits": [
+    {
+      "file_path": "harness/planner.py",
+      "intent": "Add a single syntax-repair retry: when the first candidate fails check_syntax, feed the exact SyntaxError back to the LLM and return the repaired code if it parses; otherwise fall back to starter_code.",
+      "falsifiable_prediction": "cli_log_pipeline and spec_cron_validator (both failing with '1 error in ~0.1s', consistent with parse failures) produce syntax-valid candidates and move from error to pass, without regressing py_lru_ttl_bugfix and algo_interval_merge_perf.",
+      "target_tasks": [
+        "cli_log_pipeline",
+        "spec_cron_validator"
+      ]
+    },
+    {
+      "file_path": "harness/system_prompt.md",
+      "intent": "Tighten output discipline: require a single fenced code block and forbid prose/partial snippets, reducing extraction ambiguity for the two failing tasks.",
+      "falsifiable_prediction": "cli_log_pipeline and spec_cron_validator produce cleaner single-block outputs that parse and pass, without regressing the two currently passing tasks.",
+      "target_tasks": [
+        "cli_log_pipeline",
+        "spec_cron_validator"
+      ]
+    }
+  ],
+  "outcome": "full_rollback",
+  "rolled_back_files": [
+    "harness/planner.py",
+    "harness/system_prompt.md"
+  ],
+  "created_at": "2026-11-29T02:17:58Z"
+}

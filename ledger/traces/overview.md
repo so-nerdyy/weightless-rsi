@@ -5,5 +5,5 @@
 - Failed (2): cli_log_pipeline, spec_cron_validator
 
 ## Failing Task Summaries
-- **cli_log_pipeline** (`tool_cli_agentic`): `1 error in 0.10s`
+- **cli_log_pipeline** (`tool_cli_agentic`): `1 error in 0.09s`
 - **spec_cron_validator** (`test_verifier`): `1 error in 0.10s`

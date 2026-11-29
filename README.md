@@ -2,12 +2,16 @@
 
 A lean, zero-backpropagation recursive self-improvement stack built for **frozen open-weight models** (default: `thinkingmachines/Inkling-2-Mini`) across **Colab Pro**, **Modal** (CPU-only disposable sandboxes + isolated hidden verifier, capped within your \$30 credits), and **Kaggle GPUs** (45 hrs/wk batch regression & skill consolidation).
 
-## 4-Layer Architecture
+## 8-Layer Architecture
 
-1. **Self-Modifying Harness + Git Rollback — AHE (`arXiv:2604.25850`)**: Modular file-mounted components (`harness/`), trace distillation (`ledger/traces/`), falsifiable `ChangeManifest`s (`ledger/manifests/`), file-level `git` rollback, and a deduplicated `ledger/rejection_ledger.jsonl`.
-2. **Evolving `SKILL.md` + Staleness Checks — Stale Skills (`arXiv:2611.22525`)**: `skills/<id>/{SKILL.md, profile.json}` gated by zero-LLM `M_0` pre-flight probes (`core/preflight.py`) before prompt injection.
-3. **Deterministic Sandbox + Regression Gate — Tether (`arXiv:2611.25599`) on Modal**: Static path/AST audits (`core/policy.py`) + network-disabled Modal CPU containers (`modal_verifier/app.py`) + private held-out Volume with HMAC-SHA256 signed verdicts.
-4. **Automated Experiment Loop — AIDE² (`arXiv:2609.26457`)**: Outer UCB tree search (`core/loop.py`, `ledger/tree.jsonl`) promoting solely on non-regressing held-out grades.
+1. **Verification & Containment (`modal_verifier/`, `core/policy.py`)**: Tether-style path/AST audits + network-disabled Modal CPU sandboxes + private held-out Volume with HMAC-SHA256 signed verdicts.
+2. **Evolving Skills & Staleness Checks (`skills/`, `core/preflight.py`)**: `SKILL.md` bundles gated by zero-LLM `M_0` pre-flight probes before prompt injection.
+3. **Research & Replay (`core/dream_replay.py`, `kaggle/`)**: Dream-RSI offline replay over `ledger/tree.jsonl` to tune search parameters without extra LLM calls.
+4. **Self-Modifying Harness (`harness/`, `core/git_ops.py`, `core/debugger.py`)**: AHE trace distillation, falsifiable `ChangeManifest`s, file-level git rollback, and deduplicated `rejection_ledger.jsonl`.
+5. **Reflective Prompts & Skill Compiler (`core/gepa.py`, `core/skill_compiler.py`)**: GEPA Pareto prompt evolution and repair-first/rebuild-fallback skill maintenance.
+6. **Search & Routing (`core/search_router.py`)**: Complexity router + CoSPlay test-time code/unit-test self-play with consensus tiebreaking.
+7. **Steering & Serving Control (`core/steering.py`, `core/llm_client.py`)**: ASA orthogonalization + signed abstention gates, GCAD attention-delta gating, and `llama-server` JSON grammar/slot caching.
+8. **Meta-Improvement (`core/meta_evox.py`, `harness/search_strategy.py`)**: EvoX stagnation detection and hot-swapping across search strategies without resetting the archive.
 
 ---
 

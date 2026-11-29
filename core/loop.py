@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import inspect
 import json
 import math
 import os
@@ -15,8 +16,17 @@ from typing import Any
 import yaml
 
 from core.debugger import distill_traces, identify_ineffective_files
+from core.gepa import load_pareto_pool, pareto_select, propose_gepa_mutation, update_frontier
 from core.git_ops import GitOps, append_rejection_ledger, compute_edit_hash, load_rejection_hashes
-from core.llm_client import LLMClient, OpenAICompatClient
+from core.llm_client import LLMClient, OpenAICompatClient, call_llm
+from core.meta_evox import (
+    append_strategy_metric,
+    compute_window_gain,
+    detect_stagnation,
+    load_active_strategy_name,
+    save_active_strategy_name,
+    select_next_strategy,
+)
 from core.modal_client import LocalSandboxVerifier, ModalVerifierClient, VerifierClient
 from core.policy import audit_python_source, load_mutable_rules, validate_changed_paths
 from core.preflight import load_active_skills
@@ -26,9 +36,14 @@ from core.schemas import (
     EvalRequest,
     EvalVerdict,
     HarnessNode,
+    ParetoCandidate,
     RejectionEntry,
+    RouteDecision,
     SkillBundle,
+    SteeringConfig,
+    StrategyMetrics,
 )
+from core.search_router import route_task_budget
 
 
 def load_stack_config(repo_root: Path) -> dict[str, Any]:
@@ -96,15 +111,31 @@ def _load_public_tasks(repo_root: Path) -> list[dict[str, Any]]:
     return list(data.get("tasks", []))
 
 
+def _load_search_strategy(repo_root: Path) -> ModuleType | None:
+    """Load mutable harness/search_strategy.py dynamically if present."""
+    strategy_path = repo_root / "harness" / "search_strategy.py"
+    if not strategy_path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("harness.search_strategy", strategy_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["harness.search_strategy"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def run_harness_on_dev(
     repo_root: Path,
     active_skills: list[SkillBundle],
     llm_client: LLMClient,
+    route_decisions: dict[str, RouteDecision] | None = None,
 ) -> tuple[dict[str, str], list[str]]:
     """Run the current mutable harness against all public_dev tasks."""
     planner = _load_harness_planner(repo_root)
     system_prompt = (repo_root / "harness" / "system_prompt.md").read_text(encoding="utf-8")
     tasks = _load_public_tasks(repo_root)
+    solve_sig = inspect.signature(planner.solve_task)
 
     solutions: dict[str, str] = {}
     audit_violations: list[str] = []
@@ -112,6 +143,9 @@ def run_harness_on_dev(
         task_id = task["task_id"]
         prompt_text = (repo_root / task["prompt_path"]).read_text(encoding="utf-8")
         starter_code = (repo_root / task["starter_path"]).read_text(encoding="utf-8")
+        kwargs: dict[str, Any] = {}
+        if route_decisions and "route_decision" in solve_sig.parameters and task_id in route_decisions:
+            kwargs["route_decision"] = route_decisions[task_id]
         code = planner.solve_task(
             task_id=task_id,
             task_prompt=prompt_text,
@@ -119,6 +153,7 @@ def run_harness_on_dev(
             system_prompt=system_prompt,
             active_skills=active_skills,
             llm_client=llm_client,
+            **kwargs,
         )
         audit = audit_python_source(code, filename=f"{task_id}.py")
         if not audit.passed:
@@ -179,13 +214,15 @@ def _propose_harness_edits(
         },
         indent=2,
     )
-    raw = llm_client.complete(evolver_prompt, user_msg)
+    raw = call_llm(llm_client, evolver_prompt, user_msg, json_mode=True)
     try:
         proposal = _parse_json_block(raw)
     except json.JSONDecodeError:
-        raw2 = llm_client.complete(
+        raw2 = call_llm(
+            llm_client,
             evolver_prompt + "\n\nCRITICAL: Output ONLY a single valid JSON object. No markdown prose, no thinking.",
             user_msg,
+            json_mode=True,
         )
         try:
             proposal = _parse_json_block(raw2)
@@ -321,7 +358,46 @@ def run_iteration(
         seed_baseline_if_empty(repo_root, verifier, llm_client, git_ops)
         nodes = load_tree_nodes(tree_path)
 
-    parent = select_parent(nodes, exploration_c=float(config["loop"].get("exploration_c", 0.15)))
+    evox_cfg = config.get("meta_evox", {})
+    gepa_cfg = config.get("gepa", {})
+    state_path = repo_root / "ledger" / "strategy_state.json"
+    history_path = repo_root / "ledger" / "strategy_history.jsonl"
+    pareto_path = repo_root / "ledger" / "pareto_pool.json"
+
+    active_strategy = load_active_strategy_name(state_path, default=str(evox_cfg.get("default_strategy", "ucb_ahe")))
+    if evox_cfg.get("enabled", True):
+        win_size = int(evox_cfg.get("window_size", 3))
+        if detect_stagnation(
+            nodes,
+            window_size=win_size,
+            threshold=float(evox_cfg.get("stagnation_threshold", 0.01)),
+            max_consecutive_rejections=int(evox_cfg.get("max_consecutive_rejections", 2)),
+        ):
+            delta, promo_rate, _ = compute_window_gain(nodes, window_size=win_size)
+            next_strategy = select_next_strategy(active_strategy, history_path)
+            append_strategy_metric(
+                history_path,
+                StrategyMetrics(
+                    strategy_name=active_strategy,
+                    window_start_iter=max(0, iter_id - win_size),
+                    window_end_iter=iter_id - 1,
+                    window_gain=delta,
+                    promotion_rate=promo_rate,
+                    score_j=round(delta + 0.1 * promo_rate, 6),
+                    swapped_to=next_strategy,
+                ),
+            )
+            active_strategy = next_strategy
+            save_active_strategy_name(state_path, active_strategy)
+
+    exploration_c = float(config["loop"].get("exploration_c", 0.15))
+    strategy_mod = _load_search_strategy(repo_root)
+    if strategy_mod is not None and hasattr(strategy_mod, "select_parent_and_mode"):
+        parent, mutation_mode = strategy_mod.select_parent_and_mode(nodes, active_strategy, exploration_c)
+    else:
+        parent = select_parent(nodes, exploration_c=exploration_c)
+        mutation_mode = "ahe_code"
+
     node_id = f"node_{iter_id:04d}"
     base_branch = git_ops.current_branch()
 
@@ -339,13 +415,41 @@ def run_iteration(
     overview_md = overview_path.read_text(encoding="utf-8")
 
     rejection_hashes = load_rejection_hashes(rejection_path)
-    root_cause_tag, proposed_edits = _propose_harness_edits(
-        repo_root=repo_root,
-        llm_client=llm_client,
-        overview_md=overview_md,
-        rejection_hashes=rejection_hashes,
-        max_edits=int(config["loop"].get("max_edits_per_iter", 3)),
-    )
+    if mutation_mode == "gepa_prompt" and gepa_cfg.get("enabled", True):
+        sys_prompt_path = repo_root / "harness" / "system_prompt.md"
+        pool = load_pareto_pool(pareto_path)
+        if pool:
+            pareto_parent = pareto_select(pool)
+        else:
+            pareto_parent = ParetoCandidate(
+                candidate_id=parent.node_id,
+                artifact_path="harness/system_prompt.md",
+                artifact_text=sys_prompt_path.read_text(encoding="utf-8"),
+                aggregate_score=parent_dev.aggregate_score,
+                category_scores=parent_dev.category_scores,
+            )
+        new_prompt = propose_gepa_mutation(pareto_parent, overview_md, llm_client)
+        failing_tasks = [d.task_id for d in parent_dev.details if not d.passed]
+        root_cause_tag = f"gepa_prompt_{active_strategy}"
+        proposed_edits = [
+            (
+                EditSpec(
+                    file_path="harness/system_prompt.md",
+                    intent="GEPA trace-reflective prompt mutation",
+                    falsifiable_prediction="Improves failing dev tasks without regressing passing categories",
+                    target_tasks=failing_tasks,
+                ),
+                new_prompt,
+            )
+        ]
+    else:
+        root_cause_tag, proposed_edits = _propose_harness_edits(
+            repo_root=repo_root,
+            llm_client=llm_client,
+            overview_md=overview_md,
+            rejection_hashes=rejection_hashes,
+            max_edits=int(config["loop"].get("max_edits_per_iter", 3)),
+        )
 
     manifest = ChangeManifest(
         iter_id=iter_id,
@@ -560,6 +664,20 @@ def run_iteration(
         status="promoted",
     )
     append_tree_node(tree_path, promoted)
+    if gepa_cfg.get("enabled", True):
+        sys_prompt_text = (repo_root / "harness" / "system_prompt.md").read_text(encoding="utf-8")
+        update_frontier(
+            pareto_path,
+            ParetoCandidate(
+                candidate_id=node_id,
+                artifact_path="harness/system_prompt.md",
+                artifact_text=sys_prompt_text,
+                aggregate_score=heldout_verdict.aggregate_score,
+                category_scores=heldout_verdict.category_scores,
+                parent_id=parent.node_id,
+            ),
+            max_size=int(gepa_cfg.get("max_frontier_size", 12)),
+        )
     git_ops.commit_all(f"rsi({node_id}): record manifest and tree ledger")
     git_ops.checkout(base_branch)
     git_ops.merge_ff(candidate_branch)
@@ -602,11 +720,13 @@ def main() -> None:
     repo_root = args.repo_root.resolve()
     config = load_stack_config(repo_root)
     model_cfg = config["model"]
+    steering_cfg = SteeringConfig.model_validate(config.get("steering", {}))
     llm_client = OpenAICompatClient(
         model_id=model_cfg["id"],
         base_url=os.environ.get("LLM_BASE_URL", model_cfg["base_url"]),
         temperature=float(model_cfg.get("temperature", 0.2)),
-        max_tokens=int(model_cfg.get("max_completion_tokens", 2048)),
+        max_tokens=int(model_cfg.get("max_completion_tokens", 4096)),
+        steering_config=steering_cfg,
     )
     if args.local_dry_run:
         heldout_dir = args.heldout_dir or (repo_root / "private_hidden_template")

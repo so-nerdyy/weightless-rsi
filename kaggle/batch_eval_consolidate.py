@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 
+from core.dream_replay import replay_tree_offline
 from core.git_ops import GitOps
 from core.llm_client import LLMClient, OpenAICompatClient
 from core.loop import load_stack_config, run_harness_on_dev
@@ -14,6 +15,7 @@ from core.modal_client import LocalSandboxVerifier, ModalVerifierClient, Verifie
 from core.preflight import load_active_skills
 from core.schemas import (
     BatchRegressionReport,
+    DreamPolicyResult,
     EvalRequest,
     SkillConsolidationSummary,
     SkillProfile,
@@ -88,6 +90,18 @@ def run_batch_regression(
     held_min = min(heldout_scores) if heldout_scores else 0.0
 
     gate = "pass" if (regressions == 0 and held_min > 0.0) else "fail"
+    tree_path = repo_root / "ledger" / "tree.jsonl"
+    dream_policy: DreamPolicyResult | None = None
+    if tree_path.exists() and len([l for l in tree_path.read_text(encoding="utf-8").splitlines() if l.strip()]) >= 2:
+        cfg = load_stack_config(repo_root)
+        dream_cfg = cfg.get("dream_rsi", {})
+        dream_policy = replay_tree_offline(
+            tree_path=tree_path,
+            candidate_cs=dream_cfg.get("candidate_exploration_cs"),
+            candidate_min_gains=dream_cfg.get("candidate_min_dev_gains"),
+            output_path=repo_root / "ledger" / "reports" / "dream_policy.json",
+        )
+
     report = BatchRegressionReport(
         git_sha=sha,
         model_id=model_id,
@@ -98,6 +112,7 @@ def run_batch_regression(
         heldout_min_score=round(held_min, 6),
         non_regression_gate=gate,
         skill_consolidation=consolidation,
+        dream_policy=dream_policy,
     )
 
     report_path = repo_root / "ledger" / "reports" / f"regression_{sha[:12]}.json"

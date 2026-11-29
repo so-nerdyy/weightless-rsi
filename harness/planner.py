@@ -1,9 +1,9 @@
-"""Mutable task-solving planner (seed H_0 for AHE / AIDE² evolution)."""
+"""Mutable task-solving planner supporting direct 1-shot and Layer-6 CoSPlay self-play."""
 
 from __future__ import annotations
 
 from core.llm_client import LLMClient
-from core.schemas import SkillBundle
+from core.schemas import RouteDecision, SkillBundle
 from harness.tool_wrappers import check_syntax, extract_python_code, format_skill_context
 
 
@@ -14,8 +14,25 @@ def solve_task(
     system_prompt: str,
     active_skills: list[SkillBundle],
     llm_client: LLMClient,
+    route_decision: RouteDecision | None = None,
 ) -> str:
     """Generate a candidate Python solution for a single coding/agentic task."""
+    if route_decision is not None and route_decision.mode == "cosplay":
+        from core.search_router import run_cosplay
+
+        code, _trace = run_cosplay(
+            task_id=task_id,
+            task_prompt=task_prompt,
+            starter_code=starter_code,
+            system_prompt=system_prompt,
+            active_skills=active_skills,
+            llm_client=llm_client,
+            n_codes=route_decision.n_codes,
+            n_tests=route_decision.n_tests,
+            rounds=route_decision.rounds,
+        )
+        return code
+
     skill_block = format_skill_context(active_skills)
     sections = [
         f"## Task: {task_id}",

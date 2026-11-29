@@ -141,4 +141,83 @@ class BatchRegressionReport(BaseModel):
     heldout_min_score: float
     non_regression_gate: Literal["pass", "fail"]
     skill_consolidation: SkillConsolidationSummary
+    dream_policy: DreamPolicyResult | None = None
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+# --- Layer 5: GEPA & CoEvoSkills ---
+
+
+class ParetoCandidate(BaseModel):
+    candidate_id: str
+    artifact_path: str
+    artifact_text: str
+    aggregate_score: float
+    category_scores: dict[str, float] = Field(default_factory=dict)
+    parent_id: str | None = None
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class SkillRepairRecord(BaseModel):
+    skill_id: str
+    action: Literal["repaired", "rebuilt", "synthesized", "skipped"]
+    probes_passed: bool
+    notes: str = ""
+
+
+# --- Layer 6: CoSPlay & Complexity Router ---
+
+
+class RouteDecision(BaseModel):
+    task_id: str
+    mode: Literal["direct", "cosplay"]
+    endpoint_name: str = "primary"
+    n_codes: int = 1
+    n_tests: int = 0
+    rounds: int = 1
+    reason: str = ""
+
+
+class CoSPlayTrace(BaseModel):
+    task_id: str
+    rounds_run: int
+    candidates_generated: int
+    tests_generated: int
+    best_pass_rate: float
+    tie_broken_by_consensus: bool = False
+
+
+# --- Layer 7: ASA / GCAD / Serving Control ---
+
+
+class SteeringConfig(BaseModel):
+    enabled: bool = True
+    json_grammar_for_evolver: bool = True
+    cache_prompt_slots: bool = True
+    control_vector_path: str | None = None
+    asa_rescue_threshold: float = 0.65
+    asa_suppress_threshold: float = 0.35
+    gcad_alpha: float = 0.5
+
+
+# --- Layer 8: EvoX & Dream-RSI ---
+
+
+class StrategyMetrics(BaseModel):
+    strategy_name: str
+    window_start_iter: int
+    window_end_iter: int
+    window_gain: float
+    promotion_rate: float
+    score_j: float
+    swapped_to: str | None = None
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class DreamPolicyResult(BaseModel):
+    best_policy: str
+    best_exploration_c: float
+    best_min_dev_gain: float
+    pareto_auc: float
+    episodes_replayed: int
     created_at: str = Field(default_factory=utc_now_iso)

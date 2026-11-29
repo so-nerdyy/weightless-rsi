@@ -1,0 +1,12 @@
+{
+  "iter_id": 2,
+  "node_id": "node_0002",
+  "parent_node_id": "node_0000",
+  "base_git_sha": "5fa076bf461432d7ecccc9dcab9a28b5b2be744b",
+  "candidate_git_sha": null,
+  "root_cause_tag": "invalid_json_proposal",
+  "edits": [],
+  "outcome": "full_rollback",
+  "rolled_back_files": [],
+  "created_at": "2026-11-29T02:31:33Z"
+}

@@ -1,0 +1,8 @@
+{
+  "best_policy": "ucb_c=0.05_min_dev_gain=0.005",
+  "best_exploration_c": 0.05,
+  "best_min_dev_gain": 0.005,
+  "pareto_auc": 0.534773,
+  "episodes_replayed": 5,
+  "created_at": "2026-12-02T08:09:06Z"
+}

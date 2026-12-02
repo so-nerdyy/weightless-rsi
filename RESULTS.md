@@ -128,3 +128,6 @@ Our controlled Held-Out comparison reveals a sharp, actionable law for non-backp
    ```bash
    pytest -v   # 25/25 passing
    ```
+
+> **Git remote note:** All work is cleanly committed on local branch `qualia/research-v1` (`working tree clean`; `private_hidden/` and `benchmarks/dev_tests.json` strictly excluded). Pushing to GitHub `origin` returned HTTP 403 because the workspace token is read-only; push from a write-enabled local environment with `git push -u origin qualia/research-v1`.
+

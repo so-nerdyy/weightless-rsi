@@ -1,6 +1,8 @@
 # Private held-out tests MUST NEVER be committed or exposed to the agent
 private_hidden/
 benchmarks/dev_tests.json
+ledger/benchmarks/
+experiments/
 .bg-logs/
 .bench_cache/
 .env

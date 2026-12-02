@@ -1,0 +1,84 @@
+{
+  "best_node_id": "rsi_v2_iter02_gepa_prompt",
+  "best_dev_score": 0.545455,
+  "best_suite_scores": {
+    "bcb_hard": 0.35,
+    "lcb_v6": 0.5625,
+    "starter_v1": 1.0,
+    "systems_sci": 1.0
+  },
+  "iterations": [
+    {
+      "iter": 1,
+      "run_id": "rsi_v2_iter01_sim_and_skills",
+      "operator": "sim_and_skills",
+      "strategy": "ucb_ahe",
+      "mutation": "SIM +4 lessons, Skills +['robust_input_parsing']",
+      "dev_score": 0.568182,
+      "suite_scores": {
+        "bcb_hard": 0.25,
+        "lcb_v6": 0.75,
+        "starter_v1": 1.0,
+        "systems_sci": 1.0
+      },
+      "accepted": false,
+      "guard_reason": "Category regret exceeded 0.05: bcb_hard: 0.350->0.250"
+    },
+    {
+      "iter": 2,
+      "run_id": "rsi_v2_iter02_gepa_prompt",
+      "operator": "gepa_prompt",
+      "strategy": "gepa_pareto",
+      "mutation": "GEPA prompt mutation from vllm_m4_skills_api_dev (2145 chars)",
+      "dev_score": 0.545455,
+      "suite_scores": {
+        "bcb_hard": 0.35,
+        "lcb_v6": 0.5625,
+        "starter_v1": 1.0,
+        "systems_sci": 1.0
+      },
+      "accepted": true,
+      "guard_reason": "Accepted (delta=+0.0227, adjusted=+0.0227, max_cat_regret=0.0000)"
+    },
+    {
+      "iter": 3,
+      "run_id": "rsi_v2_iter03_gepa_prompt",
+      "operator": "gepa_prompt",
+      "strategy": "gepa_pareto",
+      "mutation": "GEPA prompt mutation from rsi_v2_iter02_gepa_prompt (2936 chars)",
+      "dev_score": 0.522727,
+      "suite_scores": {
+        "bcb_hard": 0.3,
+        "lcb_v6": 0.5625,
+        "starter_v1": 1.0,
+        "systems_sci": 1.0
+      },
+      "accepted": false,
+      "guard_reason": "Regret-adjusted gain -0.0290 < min_gain 0.0050"
+    },
+    {
+      "iter": 4,
+      "run_id": "rsi_v2_iter04_gepa_prompt",
+      "operator": "gepa_prompt",
+      "strategy": "exploit_best",
+      "mutation": "GEPA prompt mutation from rsi_v2_iter02_gepa_prompt (2901 chars)",
+      "dev_score": 0.5,
+      "suite_scores": {
+        "bcb_hard": 0.3,
+        "lcb_v6": 0.5,
+        "starter_v1": 1.0,
+        "systems_sci": 1.0
+      },
+      "accepted": false,
+      "guard_reason": "Category regret exceeded 0.05: lcb_v6: 0.562->0.500"
+    }
+  ],
+  "dream_policy": {
+    "best_policy": "ucb_c=0.05_min_dev_gain=0.005",
+    "best_exploration_c": 0.05,
+    "best_min_dev_gain": 0.005,
+    "pareto_auc": 0.534773,
+    "episodes_replayed": 5,
+    "created_at": "2026-12-02T08:09:06Z"
+  }
+}

@@ -1,0 +1,19 @@
+# Dev Failure Digest (vllm_m4_skills_api_dev)
+- Dev Aggregate: 23/44 (0.5227)
+- Suite Scores: {"bcb_hard": 0.35, "lcb_v6": 0.5, "starter_v1": 1.0, "systems_sci": 1.0}
+- Category Scores: {"algo_perf": 1.0, "bcb_data_viz": 0.4, "bcb_general_py": 0.4, "bcb_scientific": 0.4, "bcb_sys_cli": 0.2, "bugfix_refactor": 1.0, "lcb_hard_functional": 0.5, "lcb_hard_stdin": 0.25, "lcb_medium_functional": 0.75, "lcb_medium_stdin": 0.5, "scientific_computing": 1.0, "test_verifier": 1.0, "tool_cli_agentic": 1.0}
+- Failure Counts by (suite, error_type): {'bcb_hard:wrong_answer': 8, 'lcb_v6:wrong_answer': 6, 'bcb_hard:runtime_error': 3, 'bcb_hard:name_or_attr_error': 2, 'lcb_v6:timeout': 2}
+
+## Representative Dev Failure Diagnostics (for generalizable engineering rules ONLY)
+- `BigCodeBench_123` (bcb_hard/bcb_data_viz, wrong_answer): File "/tmp/eval_bcb_17eie9oy/run_bcb.py", line 60, in test_list_modification | self.assertIn(12, my_list) | AssertionError: 12 not found in [1, 2, 3, '12'] | ---------------------------------------------------------------------- | Ran 5 tests in 0.074s | FAILED (failures=1)
+- `BigCodeBench_1008` (bcb_hard/bcb_data_viz, runtime_error): tables = pd.read_html(StringIO(str(table)), parser='bs4') | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | TypeError: read_html() got an unexpected keyword argument 'parser' | ---------------------------------------------------------------------- | Ran 5 tests in 0.008s | FAILED (errors=1)
+- `BigCodeBench_273` (bcb_hard/bcb_general_py, name_or_attr_error): AssertionError: expected call not found. | Expected: mock(200) | Actual: mock(400) | ---------------------------------------------------------------------- | Ran 5 tests in 0.033s | FAILED (failures=1, errors=3)
+- `BigCodeBench_1042` (bcb_hard/bcb_general_py, wrong_answer): sender_email = input("Enter sender's email: ").strip() | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | EOFError: EOF when reading a line | ---------------------------------------------------------------------- | Ran 5 tests in 0.017s | FAILED (errors=5)
+- `BigCodeBench_241` (bcb_hard/bcb_scientific, runtime_error): array = numpy.asarray(array, order=order, dtype=dtype) | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | ValueError: could not convert string to float: np.str_('a') | ---------------------------------------------------------------------- | Ran 5 tests in 0.156s | FAILED (errors=4)
+- `BigCodeBench_1077` (bcb_hard/bcb_scientific, runtime_error): File "/tmp/eval_bcb_l2kzgisx/run_bcb.py", line 30, in _parse_timestamp | raise ValueError(f"Unrecognized timestamp format: {s!r}") | ValueError: Unrecognized timestamp format: '01/04/21 12:00:00.000' | ---------------------------------------------------------------------- | Ran 6 tests in 0.419s | FAILED (errors=5)
+- `BigCodeBench_1129` (bcb_hard/bcb_sys_cli, name_or_attr_error): response.raise_for_status() | ^^^^^^^^^^^^^^^^^^^^^^^^^ | AttributeError: 'MockResponse' object has no attribute 'raise_for_status' | ---------------------------------------------------------------------- | Ran 5 tests in 0.015s | FAILED (errors=4)
+- `BigCodeBench_324` (bcb_hard/bcb_sys_cli, wrong_answer): + [0, 0] | - [<MagicMock name='Popen().__enter__().wait()' id='139286460467296'>, | -  <MagicMock name='Popen().__enter__().wait()' id='139286460467296'>] | ---------------------------------------------------------------------- | Ran 5 tests in 0.027s | FAILED (failures=4)
+- `lcb_3781` (lcb_v6/lcb_hard_functional, wrong_answer): Wrong Answer on case 11: expected 12, got 8
+- `lcb_3674` (lcb_v6/lcb_hard_functional, wrong_answer): Wrong Answer on case 0: expected 17, got None
+- `lcb_arc196_c` (lcb_v6/lcb_hard_stdin, wrong_answer): Wrong Answer on case 0: expected '1', got ''
+- `lcb_abc391_g` (lcb_v6/lcb_hard_stdin, timeout): Timed out (4.0s) on case 3/33

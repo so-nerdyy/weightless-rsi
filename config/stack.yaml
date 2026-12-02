@@ -2,20 +2,28 @@ model:
   id: "thinkingmachines/Inkling-2-Mini"
   base_url: "http://127.0.0.1:8000/v1"
   api_key_env: "LLM_API_KEY"
-  max_context_tokens: 32768
-  max_completion_tokens: 8192
-  temperature: 0.2
+  max_context_tokens: 24576
+  max_completion_tokens: 16384
+  temperature: 0.7
+  top_p: 0.95
+  reasoning_effort_init: 0.5
+  reasoning_effort_repair: 0.7
+  reasoning_effort_ut: 0.2
   reasoning_parser: "inkling"
   tool_call_parser: "inkling"
   serving_profiles:
+    a100_vllm:
+      runtime: "vllm>=0.35.0 (CUDA 12/13, FlashAttention-2, prefix caching)"
+      repo: "thinkingmachines/Inkling-2-Mini"
+      flags: "--tensor-parallel-size 1 --max-model-len 24576 --gpu-memory-utilization 0.90 --reasoning-parser inkling --enable-prefix-caching --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":7,\"draft_sample_method\":\"probabilistic\"}'"
     colab_l4_llamacpp:
-      runtime: "unslothai/llama.cpp:b12823-mix-034de92"
+      runtime: "unslothai/llama.cpp:b12823-mix-034de92 (cuda12-portable)"
       repo: "unsloth/Inkling-2-Mini-GGUF"
       model_file: "Inkling-2-Mini-UD-Q4_K_XL.gguf"
       draft_file: "dspark-Inkling-2-Mini-Q8_0.gguf"
-      flags: "--n-gpu-layers 99 --flash-attn on --jinja --reasoning-format auto -np 1 -c 16384 -b 2048 -ub 128 -ctk q8_0 -ctv q8_0 --spec-type draft-dspark --spec-draft-n-max 2 --n-gpu-layers-draft 99"
+      flags: "--n-gpu-layers 99 --flash-attn on --jinja --reasoning-format auto -np 4 -c 65536 -b 4096 -ub 512 -ctk q8_0 -ctv q8_0 --spec-type draft-dspark --spec-draft-n-max 7 --n-gpu-layers-draft 99"
     kaggle_t4x2_gguf:
-      runtime: "unslothai/llama.cpp:b12823-mix-034de92"
+      runtime: "unslothai/llama.cpp:b12823-mix-034de92 (cuda12-portable)"
       repo: "unsloth/Inkling-2-Mini-GGUF"
       model_file: "Inkling-2-Mini-UD-Q8_K_XL.gguf"
       draft_file: "dspark-Inkling-2-Mini-Q8_0.gguf"
@@ -25,9 +33,9 @@ model:
 loop:
   max_iterations: 10
   max_edits_per_iter: 3
-  min_dev_gain_for_heldout: 0.01
-  non_regression_tolerance: 0.0
-  exploration_c: 0.15
+  min_dev_gain_for_heldout: 0.005
+  non_regression_tolerance: 0.05
+  exploration_c: 0.05
 
 modal:
   base_url_env: "MODAL_VERIFIER_URL"

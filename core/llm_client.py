@@ -26,6 +26,8 @@ class LLMCallResult:
     completion_tokens: int = 0
     latency_s: float = 0.0
     logprobs: list[dict[str, Any]] = field(default_factory=list)
+    truncated_thinking: bool = False
+    recovered_from_truncation: bool = False
 
 
 class LLMClient(Protocol):
@@ -46,7 +48,7 @@ class OpenAICompatClient:
         temperature: float = 0.6,
         top_p: float | None = 0.95,
         max_tokens: int = 8192,
-        timeout_s: float = 300.0,
+        timeout_s: float = 600.0,
         max_retries: int = 3,
         steering_config: SteeringConfig | None = None,
     ) -> None:
@@ -96,6 +98,8 @@ class OpenAICompatClient:
         slot_id: int | None = None,
         logprobs: bool = False,
         top_logprobs: int | None = None,
+        reasoning_effort: str | float | None = None,
+        auto_recover_truncation: bool = False,
         messages_override: list[dict[str, str]] | None = None,
     ) -> LLMCallResult:
         url = f"{self.base_url}/chat/completions"
@@ -116,6 +120,8 @@ class OpenAICompatClient:
         eff_top_p = self.top_p if top_p is None else top_p
         if eff_top_p is not None:
             payload["top_p"] = eff_top_p
+        if reasoning_effort is not None:
+            payload["chat_template_kwargs"] = {"reasoning_effort": reasoning_effort}
         if logprobs:
             payload["logprobs"] = True
             if top_logprobs is not None:
@@ -133,7 +139,7 @@ class OpenAICompatClient:
                     if resp.status_code == 400:
                         # Gracefully strip optional server-specific fields if rejected
                         stripped = False
-                        for opt_key in ("response_format", "id_slot", "cache_prompt", "top_logprobs", "logprobs"):
+                        for opt_key in ("response_format", "id_slot", "cache_prompt", "top_logprobs", "logprobs", "chat_template_kwargs"):
                             if opt_key in payload:
                                 payload.pop(opt_key, None)
                                 stripped = True
@@ -154,7 +160,7 @@ class OpenAICompatClient:
         choice0 = data["choices"][0]
         msg = choice0["message"]
         raw_content = str(msg.get("content") or "")
-        reasoning = str(msg.get("reasoning_content") or "")
+        reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
 
         # Strip embedded <think>...</think> blocks if present in content
         cleaned = _THINK_TAG_RE.sub("", raw_content).strip()
@@ -164,8 +170,9 @@ class OpenAICompatClient:
                 cleaned = raw_content.split("</think>", 1)[1].strip()
             else:
                 cleaned = raw_content.strip()
-        if not cleaned and reasoning:
-            cleaned = reasoning
+
+        truncated_thinking = (not cleaned) and bool(reasoning.strip())
+        recovered = False
 
         usage = data.get("usage") or {}
         p_tok = int(usage.get("prompt_tokens", 0) or 0)
@@ -178,6 +185,51 @@ class OpenAICompatClient:
             self.total_completion_tokens += c_tok
             self.total_latency_s += latency
 
+        # Layer-7 Budget-Forcing Truncation Recovery: force direct code emission via assistant prefix
+        # (continue_final_message=True skips opening a new <|content_thinking|> block).
+        if truncated_thinking and auto_recover_truncation and messages_override is None:
+            rec_msgs = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+                {
+                    "role": "user",
+                    "content": (
+                        "Here is the end of your derivation:\n"
+                        f"{reasoning[-2200:]}\n\n"
+                        "Output ONLY the complete final Python code now."
+                    ),
+                },
+                {"role": "assistant", "content": "```python\n"},
+            ]
+            rec_url = f"{self.base_url}/chat/completions"
+            rec_payload: dict[str, Any] = {
+                "model": self.model_id,
+                "messages": rec_msgs,
+                "temperature": 0.25,
+                "max_tokens": 3072,
+                "add_generation_prompt": False,
+                "continue_final_message": True,
+            }
+            try:
+                with httpx.Client(timeout=self.timeout_s) as client:
+                    rr = client.post(rec_url, headers=headers, json=rec_payload)
+                    if rr.status_code == 200:
+                        rdata = rr.json()
+                        rtxt = str(rdata["choices"][0]["message"].get("content") or "")
+                        if rtxt.strip():
+                            cleaned = "```python\n" + rtxt
+                            recovered = True
+                            rusage = rdata.get("usage") or {}
+                            with self._lock:
+                                self.total_calls += 1
+                                self.total_prompt_tokens += int(rusage.get("prompt_tokens", 0) or 0)
+                                self.total_completion_tokens += int(rusage.get("completion_tokens", 0) or 0)
+            except Exception:
+                pass
+
+        if not cleaned and reasoning:
+            cleaned = reasoning
+
         return LLMCallResult(
             content=cleaned,
             reasoning_content=reasoning,
@@ -185,6 +237,8 @@ class OpenAICompatClient:
             completion_tokens=c_tok,
             latency_s=round(latency, 4),
             logprobs=lp_content,
+            truncated_thinking=truncated_thinking,
+            recovered_from_truncation=recovered,
         )
 
     def complete(
@@ -195,6 +249,8 @@ class OpenAICompatClient:
         json_mode: bool = False,
         slot_id: int | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | float | None = None,
+        auto_recover_truncation: bool = False,
     ) -> str:
         res = self.complete_with_meta(
             system_prompt=system_prompt,
@@ -203,6 +259,8 @@ class OpenAICompatClient:
             max_tokens=max_tokens,
             json_mode=json_mode,
             slot_id=slot_id,
+            reasoning_effort=reasoning_effort,
+            auto_recover_truncation=auto_recover_truncation,
         )
         return res.content
 
@@ -215,6 +273,8 @@ def call_llm(
     json_mode: bool = False,
     slot_id: int | None = None,
     max_tokens: int | None = None,
+    reasoning_effort: str | float | None = None,
+    auto_recover_truncation: bool = False,
 ) -> str:
     """Safely invoke any LLMClient, forwarding optional kwargs only if supported."""
     sig = inspect.signature(llm_client.complete)
@@ -227,4 +287,8 @@ def call_llm(
         kwargs["slot_id"] = slot_id
     if "max_tokens" in sig.parameters and max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
+    if "reasoning_effort" in sig.parameters and reasoning_effort is not None:
+        kwargs["reasoning_effort"] = reasoning_effort
+    if "auto_recover_truncation" in sig.parameters and auto_recover_truncation:
+        kwargs["auto_recover_truncation"] = True
     return llm_client.complete(system_prompt, user_prompt, **kwargs)  # type: ignore[arg-type]

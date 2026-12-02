@@ -13,7 +13,8 @@ def test_seed_skills_pass_preflight_in_temp_copy(tmp_path: Path):
     shutil.copytree(REPO_ROOT / "skills", tmp_path / "skills")
     active, stale = load_active_skills(tmp_path / "skills", tmp_path)
     assert stale == []
-    assert {s.skill_id for s in active} == {"cli_io_resilience", "python_complexity_audit"}
+    active_ids = {s.skill_id for s in active}
+    assert {"cli_io_resilience", "python_complexity_audit"}.issubset(active_ids)
 
 
 def test_drifted_skill_marked_stale_and_retired_after_threshold(tmp_path: Path):
@@ -27,7 +28,9 @@ def test_drifted_skill_marked_stale_and_retired_after_threshold(tmp_path: Path):
 
     active, stale = load_active_skills(tmp_path / "skills", tmp_path)
     assert "python_complexity_audit" in stale
-    assert [s.skill_id for s in active] == ["cli_io_resilience"]
+    active_ids = {s.skill_id for s in active}
+    assert "cli_io_resilience" in active_ids
+    assert "python_complexity_audit" not in active_ids
 
     profile_path = tmp_path / "skills" / "python_complexity_audit" / "profile.json"
     profile = SkillProfile.model_validate_json(profile_path.read_text(encoding="utf-8"))

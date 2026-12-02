@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.evaluator import eval_bcb_task, eval_lcb_task, eval_pytest_task
+from core.api_probe import check_starter_constants_preserved, probe_starter_environment
 from core.guard import SIMLesson, format_sim_context, retrieve_sim_lessons
 from core.llm_client import LLMClient, OpenAICompatClient, call_llm
 from core.schemas import SkillBundle
@@ -53,13 +54,18 @@ class SolveConfig:
     temperature: float = 0.6
     top_p: float = 0.95
     max_tokens: int = 8192
+    reasoning_effort_init: str | float | None = None
+    reasoning_effort_repair: str | float | None = "medium"
+    reasoning_effort_ut: str | float | None = "low"
+    reasoning_effort_judge: str | float | None = "none"
     max_repair_rounds: int = 2
     cosplay_n_codes: int = 3
     cosplay_n_tests: int = 3
     cosplay_repair_rounds: int = 1
     use_skill_routing: bool = True
-    skill_top_k: int = 2
+    skill_top_k: int = 1
     use_sim_memory: bool = False
+    use_api_probe: bool = False
     use_judgment_dist: bool = True
     adaptive_fast_path: bool = True
 
@@ -111,8 +117,10 @@ def _build_task_user_prompt(
         libs = task.get("libs", [])
         sections.append(
             f"## Output Requirements\n"
-            f"- Define `{ep}` with the exact signature and imports required (libraries: {', '.join(libs) if libs else 'stdlib'}).\n"
-            f"- Output one complete, self-contained ```python ... ``` code block containing all needed imports and `{ep}`."
+            f"- Preserve ALL imports, constants, and exact function signatures from the starter code verbatim.\n"
+            f"- Define `{ep}` using the starter libraries ({', '.join(libs) if libs else 'stdlib'}) rather than unimported optional backends or ad-hoc parsers.\n"
+            f"- Match exact return types (e.g. tuple vs ndarray, int vs str) and do NOT apply unrequested rounding.\n"
+            f"- Output one complete, self-contained ```python ... ``` code block containing all needed imports, constants, and `{ep}`."
         )
     elif suite == "lcb_v6":
         if task.get("testtype") == "functional":
@@ -154,6 +162,11 @@ def _build_task_user_prompt(
         if chosen_sim:
             used_sim = [l.lesson_id for l in chosen_sim]
             sections.append(format_sim_context(chosen_sim))
+
+    if cfg.use_api_probe and suite == "bcb_hard" and starter:
+        env_info = probe_starter_environment(starter, libs=task.get("libs"))
+        if env_info:
+            sections.append(f"## Verified Runtime Environment & Starter Contract\n{env_info}")
 
     if extra_directive:
         sections.append(f"## Strategy Directive\n{extra_directive}")
@@ -201,8 +214,11 @@ def _run_local_public_check(task: dict[str, Any], code: str) -> tuple[bool, bool
         )
         return True, res.passed, res.diagnostic
 
-    # For BigCodeBench-Hard (no public tests): verify clean import + entry_point definition
+    # For BigCodeBench-Hard (no public tests): verify clean import + entry_point definition + starter constants
     if suite == "bcb_hard":
+        missing_consts = check_starter_constants_preserved(task.get("starter_code") or "", code)
+        if missing_consts:
+            return True, False, f"Dropped required starter module constant(s): {missing_consts}"
         ep = task.get("entry_point", "task_func")
         smoke_test = (
             "import unittest\n"
@@ -221,11 +237,12 @@ def _generate_spec_tests(
     llm_client: LLMClient,
     n_tests: int,
     slot_id: int | None = None,
+    reasoning_effort: str | float | None = "low",
 ) -> list[str]:
     """Generate failure-oriented spec-derived unit tests strictly from task prompt + starter code."""
     suite = task["suite"]
     if suite == "lcb_v6":
-        return _generate_lcb_edge_tests(task, llm_client, n_tests=n_tests, slot_id=slot_id)
+        return _generate_lcb_edge_tests(task, llm_client, n_tests=n_tests, slot_id=slot_id, reasoning_effort=reasoning_effort)
 
     ep = task.get("entry_point", "task_func")
     if suite == "bcb_hard":
@@ -257,7 +274,7 @@ def _generate_spec_tests(
             + f"## Adversarial Test Focus\nWrite 3-5 concise, 100% spec-guaranteed assertions targeting: {focus}. "
             "Only assert behaviors that are unambiguously required by the specification."
         )
-        raw = call_llm(llm_client, sys_p, u_p, temperature=0.4, max_tokens=2048, slot_id=slot_id)
+        raw = call_llm(llm_client, sys_p, u_p, temperature=0.4, max_tokens=2048, slot_id=slot_id, reasoning_effort=reasoning_effort)
         code = extract_python_code(raw, fallback="")
         ok, _ = check_syntax(code)
         if ok and code.strip():
@@ -273,6 +290,7 @@ def _generate_lcb_edge_tests(
     llm_client: LLMClient,
     n_tests: int,
     slot_id: int | None = None,
+    reasoning_effort: str | float | None = "low",
 ) -> list[str]:
     """Generate small verified edge-case input/output JSON test lists for LiveCodeBench tasks."""
     tt = task.get("testtype", "stdin")
@@ -285,7 +303,7 @@ def _generate_lcb_edge_tests(
     if tt == "functional":
         sys_p += " For functional problems, each input line is a JSON-encoded argument and output is JSON-encoded return value."
     u_p = f"## Problem\n{task['prompt'].strip()}\n\nGenerate {max(4, n_tests * 2)} small, 100%-certain edge cases in JSON."
-    raw = call_llm(llm_client, sys_p, u_p, temperature=0.35, json_mode=True, max_tokens=2048, slot_id=slot_id)
+    raw = call_llm(llm_client, sys_p, u_p, temperature=0.35, json_mode=True, max_tokens=2048, slot_id=slot_id, reasoning_effort=reasoning_effort)
     try:
         # Extract JSON object
         text = raw.strip()
@@ -388,6 +406,7 @@ def _judge_candidate_ram(
     code: str,
     llm_client: LLMClient,
     slot_id: int | None = None,
+    reasoning_effort: str | float | None = "none",
 ) -> float:
     """Layer-1/7 Judgment Distribution tie-breaker (arXiv:2503.03064) using token logprobs."""
     if not isinstance(llm_client, OpenAICompatClient):
@@ -403,10 +422,11 @@ def _judge_candidate_ram(
             system_prompt=sys_p,
             user_prompt=u_p,
             temperature=0.0,
-            max_tokens=16,
+            max_tokens=512,
             slot_id=slot_id,
             logprobs=True,
             top_logprobs=10,
+            reasoning_effort=reasoning_effort,
         )
         jd = judgment_distribution_score(res.logprobs)
         if jd is not None:
@@ -452,7 +472,12 @@ def solve_benchmark_task(
     trace.used_skills = used_skills
     trace.used_sim = used_sim
 
-    raw = call_llm(llm_client, system_prompt, user_prompt, temperature=cfg.temperature, max_tokens=cfg.max_tokens, slot_id=slot_id)
+    raw = call_llm(
+        llm_client, system_prompt, user_prompt,
+        temperature=cfg.temperature, max_tokens=cfg.max_tokens,
+        slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_init,
+        auto_recover_truncation=(cfg.mode != "baseline_v0"),
+    )
     trace.calls += 1
     code = extract_python_code(raw, fallback=starter)
     ok_syn, syn_err = check_syntax(code)
@@ -461,7 +486,12 @@ def solve_benchmark_task(
             f"{user_prompt}\n\n## Previous Attempt (Syntax Error)\n```python\n{code[:3500]}\n```\n\n"
             f"## Syntax Error\n{syn_err}\n\nReturn the complete fixed Python code in a single ```python ... ``` block."
         )
-        raw_fix = call_llm(llm_client, system_prompt, fix_prompt, temperature=0.2, max_tokens=cfg.max_tokens, slot_id=slot_id)
+        raw_fix = call_llm(
+            llm_client, system_prompt, fix_prompt,
+            temperature=0.3, max_tokens=cfg.max_tokens,
+            slot_id=slot_id, reasoning_effort="low",
+            auto_recover_truncation=True,
+        )
         trace.calls += 1
         fixed = extract_python_code(raw_fix, fallback=code)
         if check_syntax(fixed)[0]:
@@ -473,6 +503,20 @@ def solve_benchmark_task(
 
     # ---- MODE 2: DISC Execution-Guided Self-Debugging ----
     has_pub, pub_ok, diag = _run_local_public_check(task, code)
+    # For BigCodeBench-Hard (which has no public tests), synthesize 1 spec-contract test and verify locally!
+    bcb_smoke_tests: list[str] = []
+    if task["suite"] == "bcb_hard" and pub_ok:
+        bcb_smoke_tests = _generate_spec_tests(task, llm_client, n_tests=1, slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_ut)
+        trace.calls += 1
+        if bcb_smoke_tests:
+            m0 = _run_ut_matrix(task, [code], bcb_smoke_tests)
+            if not m0[0][0][0]:
+                # Only treat as a candidate failure if the error looks like a candidate bug (not test SyntaxError)
+                d_low = m0[0][0][1].lower()
+                if "syntaxerror" not in d_low:
+                    pub_ok = False
+                    diag = f"Spec self-test failed:\n{m0[0][0][1]}"
+
     trace.public_passed = pub_ok if has_pub else None
 
     for _round in range(cfg.max_repair_rounds):
@@ -481,18 +525,27 @@ def solve_benchmark_task(
         repair_u = (
             f"{user_prompt}\n\n## Previous Candidate\n```python\n{code[:4500]}\n```\n\n"
             f"## Local Execution Diagnostic\n```text\n{diag[:1400]}\n```\n\n"
-            "First diagnose the exact root cause of the failure (algorithm, boundary case, API usage, or I/O format), "
+            "First diagnose the exact root cause of the failure (algorithm, boundary case, API usage, return type, or I/O format), "
             "then output the complete corrected Python implementation inside a single ```python ... ``` block."
         )
-        raw_rep = call_llm(llm_client, system_prompt, repair_u, temperature=max(0.25, cfg.temperature - 0.15), max_tokens=cfg.max_tokens, slot_id=slot_id)
+        raw_rep = call_llm(
+            llm_client, system_prompt, repair_u,
+            temperature=max(0.4, cfg.temperature), max_tokens=cfg.max_tokens,
+            slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_repair,
+            auto_recover_truncation=True,
+        )
         trace.calls += 1
         cand = extract_python_code(raw_rep, fallback=code)
         _, cand_ok, cand_diag = _run_local_public_check(task, cand)
+        if cand_ok and bcb_smoke_tests:
+            m_rep = _run_ut_matrix(task, [cand], bcb_smoke_tests)
+            if not m_rep[0][0][0] and "syntaxerror" not in m_rep[0][0][1].lower():
+                cand_ok = False
+                cand_diag = f"Spec self-test failed:\n{m_rep[0][0][1]}"
         if cand_ok or (check_syntax(cand)[0] and not check_syntax(code)[0]):
             code, pub_ok, diag = cand, cand_ok, cand_diag
             trace.repaired = True
         else:
-            # Keep latest valid candidate for next error trace if syntax is ok
             if check_syntax(cand)[0]:
                 code, diag = cand, cand_diag
         if has_pub:
@@ -506,7 +559,7 @@ def solve_benchmark_task(
     # run 1 lightweight adversarial UT verification check; if it passes, skip full multi-candidate expansion!
     is_lcb_hard = task["suite"] == "lcb_v6" and "hard" in task.get("category", "")
     if cfg.adaptive_fast_path and has_pub and pub_ok and not is_lcb_hard and not trace.repaired:
-        quick_tests = _generate_spec_tests(task, llm_client, n_tests=1, slot_id=slot_id)
+        quick_tests = _generate_spec_tests(task, llm_client, n_tests=1, slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_ut)
         trace.calls += 1
         if quick_tests:
             q_mat = _run_ut_matrix(task, [code], quick_tests)
@@ -524,8 +577,13 @@ def solve_benchmark_task(
     for c_idx in range(1, cfg.cosplay_n_codes):
         _seed_name, seed_dir = PLAN_SEEDS[c_idx % len(PLAN_SEEDS)]
         u_div, _, _ = _build_task_user_prompt(task, active_skills, sim_list, cfg, extra_directive=seed_dir)
-        temp_c = min(0.9, cfg.temperature + 0.15 * c_idx)
-        raw_c = call_llm(llm_client, system_prompt, u_div, temperature=temp_c, max_tokens=cfg.max_tokens, slot_id=slot_id)
+        temp_c = min(1.0, cfg.temperature + 0.1 * c_idx)
+        raw_c = call_llm(
+            llm_client, system_prompt, u_div,
+            temperature=temp_c, max_tokens=cfg.max_tokens,
+            slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_init,
+            auto_recover_truncation=True,
+        )
         trace.calls += 1
         cand_c = extract_python_code(raw_c, fallback=starter)
         if check_syntax(cand_c)[0]:
@@ -536,9 +594,11 @@ def solve_benchmark_task(
                     llm_client,
                     system_prompt,
                     f"{u_div}\n\n## Candidate\n```python\n{cand_c[:4000]}\n```\n\n## Failure\n```text\n{c_diag[:1200]}\n```\n\nFix and output ```python ... ```.",
-                    temperature=0.3,
+                    temperature=0.5,
                     max_tokens=cfg.max_tokens,
                     slot_id=slot_id,
+                    reasoning_effort=cfg.reasoning_effort_repair,
+                    auto_recover_truncation=True,
                 )
                 trace.calls += 1
                 cand_c2 = extract_python_code(rep_c, fallback=cand_c)
@@ -550,7 +610,7 @@ def solve_benchmark_task(
             pub_flags.append(c_pub_ok)
 
     # Synthesize failure-oriented adversarial spec UTs
-    tests = _generate_spec_tests(task, llm_client, n_tests=cfg.cosplay_n_tests, slot_id=slot_id)
+    tests = _generate_spec_tests(task, llm_client, n_tests=cfg.cosplay_n_tests, slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_ut)
     trace.calls += cfg.cosplay_n_tests if task["suite"] != "lcb_v6" else 1
     trace.cosplay_candidates = len(codes)
 
@@ -599,7 +659,12 @@ def solve_benchmark_task(
             "Check if this reveals a genuine bug in your candidate against the specification. If so, fix it cleanly "
             "without breaking other requirements and output the full corrected ```python ... ``` code."
         )
-        rep_raw = call_llm(llm_client, system_prompt, rep_prompt, temperature=0.25, max_tokens=cfg.max_tokens, slot_id=slot_id)
+        rep_raw = call_llm(
+            llm_client, system_prompt, rep_prompt,
+            temperature=0.4, max_tokens=cfg.max_tokens,
+            slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_repair,
+            auto_recover_truncation=True,
+        )
         trace.calls += 1
         rep_code = extract_python_code(rep_raw, fallback=codes[cand_idx])
         if check_syntax(rep_code)[0]:
@@ -633,7 +698,7 @@ def solve_benchmark_task(
     best_key = max(composite)
     tied = [c for c, k in enumerate(composite) if k[:2] == best_key[:2]]
     if len(tied) > 1 and cfg.use_judgment_dist:
-        ram_scores = {c: _judge_candidate_ram(task, codes[c], llm_client, slot_id=slot_id) for c in tied}
+        ram_scores = {c: _judge_candidate_ram(task, codes[c], llm_client, slot_id=slot_id, reasoning_effort=cfg.reasoning_effort_judge) for c in tied}
         trace.calls += len(tied)
         best_idx = max(tied, key=lambda c: (ram_scores[c], composite[c][2]))
     else:

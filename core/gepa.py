@@ -94,7 +94,13 @@ def propose_gepa_mutation(
         f"## Current Artifact Text\n{parent_candidate.artifact_text.strip()}\n\n"
         f"## Execution Side Information\n{side_info_md.strip()}\n"
     )
-    mutated = llm_client.complete(sys_prompt, user_prompt).strip()
+    if hasattr(llm_client, "complete_with_meta"):
+        res = llm_client.complete_with_meta(
+            sys_prompt, user_prompt, temperature=0.4, max_tokens=4096, reasoning_effort=0.35, auto_recover_truncation=False
+        )
+        mutated = res.content.strip()
+    else:
+        mutated = llm_client.complete(sys_prompt, user_prompt).strip()
     if mutated.startswith("```") and mutated.endswith("```"):
         lines = mutated.splitlines()
         if len(lines) >= 2:

@@ -1,8 +1,12 @@
 {
-  "updated_at": "2026-11-28T00:00:00Z",
+  "updated_at": "2026-12-02T10:30:16Z",
   "active": [
+    "bigcode_library_contracts",
     "cli_io_resilience",
-    "python_complexity_audit"
+    "competitive_algo_io",
+    "python_complexity_audit",
+    "scientific_numerical_rigor",
+    "verifier_parser_safety"
   ],
   "stale_or_retired": []
 }

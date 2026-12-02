@@ -69,6 +69,7 @@ def run_benchmark(
     resume: bool = True,
     qualia_table: str = "inkling2-rsi-benchmark-results",
     quant_profile: str = "UD-Q8_K_XL",
+    base_urls: list[str] | None = None,
 ) -> dict[str, Any]:
     tasks, tests = _load_split(repo_root, split, suites=suites)
     sp_path = system_prompt_path or (repo_root / "harness" / "system_prompt.md")
@@ -90,28 +91,32 @@ def run_benchmark(
                 traces[rec["task_id"]] = rec["trace"]
 
     pending = [t for t in tasks if t["task_id"] not in solutions]
-    client = OpenAICompatClient(
-        model_id=model_id,
-        base_url=base_url,
-        temperature=cfg.temperature,
-        top_p=cfg.top_p,
-        max_tokens=cfg.max_tokens,
-        steering_config=SteeringConfig(enabled=True, cache_prompt_slots=True),
-    )
+    urls = [u.strip() for u in (base_urls or [base_url]) if u.strip()]
+    clients = [
+        OpenAICompatClient(
+            model_id=model_id,
+            base_url=u,
+            temperature=cfg.temperature,
+            top_p=cfg.top_p,
+            max_tokens=cfg.max_tokens,
+            steering_config=SteeringConfig(enabled=True, cache_prompt_slots=True),
+        )
+        for u in urls
+    ]
 
     t0 = time.perf_counter()
     if pending:
-        slot_cycle = {t["task_id"]: idx % max(1, workers) for idx, t in enumerate(pending)}
+        task_to_client = {t["task_id"]: clients[idx % len(clients)] for idx, t in enumerate(pending)}
 
         def _solve_one(task: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
             code, tr = solve_benchmark_task(
                 task=task,
                 system_prompt=system_prompt,
                 active_skills=active_skills,
-                llm_client=client,
+                llm_client=task_to_client[task["task_id"]],
                 cfg=cfg,
                 sim_lessons=sim_lessons,
-                slot_id=slot_cycle[task["task_id"]],
+                slot_id=None,
             )
             return task["task_id"], code, asdict(tr)
 
@@ -126,8 +131,22 @@ def run_benchmark(
                     fh.flush()
 
     wall_s = round(time.perf_counter() - t0, 2)
-    verdict = evaluate_solutions(run_id=run_id, split=split, solutions=solutions, test_specs=tests, max_workers=max(4, workers))
-    stats = client.get_stats()
+    # Cap eval subprocess concurrency so matplotlib/scipy/sklearn imports never starve CPU and cause false timeouts
+    verdict = evaluate_solutions(run_id=run_id, split=split, solutions=solutions, test_specs=tests, max_workers=min(4, max(1, workers)))
+    all_stats = [c.get_stats() for c in clients]
+    tot_calls = sum(s["calls"] for s in all_stats)
+    tot_ptok = sum(s["prompt_tokens"] for s in all_stats)
+    tot_ctok = sum(s["completion_tokens"] for s in all_stats)
+    tot_lat = sum(s["sum_latency_s"] for s in all_stats)
+    stats = {
+        "calls": tot_calls,
+        "prompt_tokens": tot_ptok,
+        "completion_tokens": tot_ctok,
+        "total_tokens": tot_ptok + tot_ctok,
+        "sum_latency_s": round(tot_lat, 3),
+        "tok_per_s": round(tot_ctok / max(wall_s, 1e-6), 2),
+        "endpoints": len(clients),
+    }
 
     summary = {
         "run_id": run_id,
@@ -187,11 +206,15 @@ def main() -> None:
     parser.add_argument("--split", choices=["dev", "heldout"], default="dev")
     parser.add_argument("--mode", choices=["baseline_v0", "m1_hygiene", "m2_disc_debug", "m3_cosplay_mbr", "m4_full_rsi"], default="baseline_v0")
     parser.add_argument("--base-url", default=os.environ.get("LLM_BASE_URL", "http://127.0.0.1:8000/v1"))
+    parser.add_argument("--base-urls", nargs="*", default=None, help="Multiple OpenAI-compatible endpoints (one per GPU)")
     parser.add_argument("--model-id", default="thinkingmachines/Inkling-2-Mini")
     parser.add_argument("--quant-profile", default="UD-Q8_K_XL")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--max-tokens", type=int, default=8192)
+    parser.add_argument("--effort-init", default=None)
+    parser.add_argument("--effort-repair", default="medium")
+    parser.add_argument("--effort-ut", default="low")
     parser.add_argument("--repair-rounds", type=int, default=2)
     parser.add_argument("--cosplay-codes", type=int, default=3)
     parser.add_argument("--cosplay-tests", type=int, default=3)
@@ -202,20 +225,33 @@ def main() -> None:
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--no-fast-path", action="store_true")
     parser.add_argument("--no-skill-routing", action="store_true")
+    parser.add_argument("--api-probe", action="store_true")
     parser.add_argument("--qualia-table", default="inkling2-rsi-benchmark-results")
     args = parser.parse_args()
 
-    default_temp = 0.2 if args.mode == "baseline_v0" else 0.6
+    default_temp = 0.2 if args.mode == "baseline_v0" else 0.7
+    def _parse_eff(val: str | None) -> str | float | None:
+        if val is None or val == "default":
+            return None
+        try:
+            return float(val)
+        except ValueError:
+            return val
+
     cfg = SolveConfig(
         mode=args.mode,
         temperature=default_temp if args.temperature is None else args.temperature,
         max_tokens=args.max_tokens,
+        reasoning_effort_init=_parse_eff(args.effort_init),
+        reasoning_effort_repair=_parse_eff(args.effort_repair),
+        reasoning_effort_ut=_parse_eff(args.effort_ut),
         max_repair_rounds=args.repair_rounds,
         cosplay_n_codes=args.cosplay_codes,
         cosplay_n_tests=args.cosplay_tests,
         cosplay_repair_rounds=args.cosplay_repair_rounds,
         use_skill_routing=not args.no_skill_routing,
         use_sim_memory=(args.mode == "m4_full_rsi") or (args.sim_path is not None),
+        use_api_probe=args.api_probe or (args.mode == "m4_full_rsi"),
         adaptive_fast_path=not args.no_fast_path,
     )
     run_benchmark(
@@ -232,6 +268,7 @@ def main() -> None:
         resume=not args.no_resume,
         qualia_table=args.qualia_table,
         quant_profile=args.quant_profile,
+        base_urls=args.base_urls,
     )
 
 

@@ -1,0 +1,44 @@
+{
+  "skill_id": "bigcode_library_contracts",
+  "version": 1,
+  "status": "active",
+  "created_git_sha": "m4_domain_skills",
+  "last_verified_at": "2026-12-02T10:30:14Z",
+  "stats": {
+    "uses": 0,
+    "passes_when_used": 0,
+    "staleness_failures": 0
+  },
+  "preflight_probes": [
+    {
+      "type": "file_exists",
+      "target": "skills/bigcode_library_contracts/SKILL.md",
+      "cmd": [],
+      "timeout_s": 5
+    },
+    {
+      "type": "python_import",
+      "target": "os",
+      "cmd": [],
+      "timeout_s": 5
+    },
+    {
+      "type": "python_import",
+      "target": "pathlib",
+      "cmd": [],
+      "timeout_s": 5
+    },
+    {
+      "type": "python_import",
+      "target": "re",
+      "cmd": [],
+      "timeout_s": 5
+    },
+    {
+      "type": "python_import",
+      "target": "csv",
+      "cmd": [],
+      "timeout_s": 5
+    }
+  ]
+}

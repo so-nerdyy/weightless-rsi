@@ -86,3 +86,36 @@ def build_serving_extras(
         if slot_id is not None:
             extras["id_slot"] = slot_id
     return extras
+
+
+def judgment_distribution_score(
+    logprobs_content: Sequence[dict[str, Any]],
+    valid_scores: Sequence[int] = (1, 2, 3, 4, 5),
+) -> tuple[float, float] | None:
+    """Judgment Distribution (arXiv:2503.03064): extract (mean, risk_averse_mean) from judge token logprobs.
+
+    Computes softmax over valid discrete rating tokens at the first rating-token decision position,
+    avoiding tie-heavy greedy quantization. Risk-averse mean: RAM = E[X] - sigma_-(X).
+    """
+    valid_map = {str(s): float(s) for s in valid_scores}
+    for tok_info in logprobs_content:
+        top_lps = tok_info.get("top_logprobs") or []
+        scores_lp: dict[float, float] = {}
+        for entry in top_lps:
+            tok = str(entry.get("token", "")).strip()
+            lp = entry.get("logprob")
+            if tok in valid_map and isinstance(lp, (int, float)):
+                val = valid_map[tok]
+                if val not in scores_lp or lp > scores_lp[val]:
+                    scores_lp[val] = float(lp)
+        if scores_lp:
+            max_lp = max(scores_lp.values())
+            weights = {v: math.exp(lp - max_lp) for v, lp in scores_lp.items()}
+            z = sum(weights.values())
+            probs = {v: w / z for v, w in weights.items()}
+            mean_val = sum(v * p for v, p in probs.items())
+            downside_var = sum(p * ((mean_val - v) ** 2) for v, p in probs.items() if v < mean_val)
+            ram = mean_val - math.sqrt(downside_var)
+            return round(mean_val, 6), round(ram, 6)
+    return None
+

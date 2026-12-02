@@ -98,7 +98,8 @@ def judgment_distribution_score(
     avoiding tie-heavy greedy quantization. Risk-averse mean: RAM = E[X] - sigma_-(X).
     """
     valid_map = {str(s): float(s) for s in valid_scores}
-    for tok_info in logprobs_content:
+    # Scan from the end so reasoning tokens containing digits do not shadow the final rating token
+    for tok_info in reversed(logprobs_content):
         top_lps = tok_info.get("top_logprobs") or []
         scores_lp: dict[float, float] = {}
         for entry in top_lps:
